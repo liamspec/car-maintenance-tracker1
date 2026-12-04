@@ -6,19 +6,6 @@ and see which maintenance is overdue.
 from dataclasses import dataclass
 
 from drafter import *
-set_website_title("Vehicle Maintenance Tracker")
-set_site_information(
-    author="Liam Speciale",
-    description=("Track a car's mileage, log services, "
-                 "and see overdue maintenance."),
-    sources=("Thanks to the Drafter docs. "),
-    planning=["brainstorm.pdf", "design.pdf"],
-    links=["https://github.com/liamspec/car-maintenance-tracker1"]
-)
-hide_debug_information()
-set_website_framed(False)
-
-
 
 TASK_NAMES: list[str] = ["Oil Change", "Tire Rotation",
                          "Air Filter Replacement", "Brake Inspection",
@@ -125,6 +112,37 @@ assert_equal(build_warning(7000, [
     "OVERDUE: Oil Change (due at 7000 miles). ")
 
 
+def split_warning(warning: str) -> list[str]:
+    """Split an overdue warning into one short line per overdue task.
+
+    Args:
+        warning (str): A warning made by build_warning, such as
+            "OVERDUE: Oil Change (due at 5000 miles). ".
+
+    Returns:
+        list[str]: One line for each overdue task, like
+            "Oil Change (due at 5000 miles)", or an empty list if the
+            warning is blank.
+    """
+    lines = []
+    if warning == "":
+        return lines
+    body = warning[len("OVERDUE: "):]
+    for part in body.split(". "):
+        if part.strip() != "":
+            lines.append(part.strip())
+    return lines
+
+
+assert_equal(split_warning(""), [])
+assert_equal(split_warning("OVERDUE: Oil Change (due at 5000 miles). "),
+             ["Oil Change (due at 5000 miles)"])
+assert_equal(split_warning("OVERDUE: Oil Change (due at 5000 miles). "
+                           "Tire Rotation (due at 10000 miles). "),
+             ["Oil Change (due at 5000 miles)",
+              "Tire Rotation (due at 10000 miles)"])
+
+
 # Routes
 
 @route
@@ -132,8 +150,9 @@ def index(state: State) -> Page:
     """Show the home page.
  
     Shows the vehicle name, the current mileage, and either the overdue
-    warning or an "all caught up" message. It also has buttons that go to
-    the other pages.
+    warning or an "all caught up" message. Each overdue task is shown on
+    its own bold line so the list is easy to scan. It also has buttons that
+    go to the other pages.
  
     Args:
         state (State): The current state of the website.
@@ -141,20 +160,24 @@ def index(state: State) -> Page:
     Returns:
         Page: The home page.
     """
-    if state.warning_message != "":
-        warning_text = state.warning_message
-    else:
-        warning_text = "All caught up! No overdue maintenance."
-    return Page(state, [
+    content: list = [
         Header("Vehicle Maintenance Tracker"),
         "Vehicle: " + state.vehicle_name,
         "Current mileage: " + str(state.current_mileage) + " miles",
-        warning_text,
-        Button("Log Service", add_service),
-        Button("Update Odometer", update_mileage),
-        Button("History", history),
-        Button("Schedule", schedule),
-    ])
+    ]
+    if state.warning_message != "":
+        content.append(bold("OVERDUE:"))
+        content.append(LineBreak())
+        for line in split_warning(state.warning_message):
+            content.append(bold(line))
+            content.append(LineBreak())
+    else:
+        content.append("All caught up! No overdue maintenance.")
+    content.append(Button("Log Service", add_service))
+    content.append(Button("Update Odometer", update_mileage))
+    content.append(Button("History", history))
+    content.append(Button("Schedule", schedule))
+    return Page(state, content)
 
 
 
@@ -358,8 +381,8 @@ assert_equal(
 def history(state: State) -> Page:
     """Show every service that was logged, one per line.
  
-    Each line has the date, the service, the mileage, and the priority. If
-    nothing has been logged yet, it says so.
+    Each service is on its own bold line with the date, the service, the
+    mileage, and the priority. If nothing has been logged yet, it says so.
  
     Args:
         state (State): The current state of the website.
@@ -374,7 +397,8 @@ def history(state: State) -> Page:
         line = record.date_performed + ": " + record.task_name
         line = line + " at " + str(record.mileage) + " miles"
         line = line + " (priority: " + record.priority + ")"
-        content.append(line)
+        content.append(bold(line))
+        content.append(LineBreak())
     content.append(Button("Back to Home", index))
     return Page(state, content)
 
@@ -394,7 +418,8 @@ assert_equal(
     Page(State("My Car", 6000, "", [
         ServiceRecord("Oil Change", "2026-01-01", 2000, "Low")]), [
         Header("Service History"),
-        "2026-01-01: Oil Change at 2000 miles (priority: Low)",
+        bold("2026-01-01: Oil Change at 2000 miles (priority: Low)"),
+        LineBreak(),
         Button("Back to Home", index),
     ]))
 
@@ -404,8 +429,8 @@ def schedule(state: State) -> Page:
     """Show when each maintenance task is due, and mark the overdue ones.
  
     For each task, the due mileage is the mileage it was last done plus its
-    interval. A task is marked "(OVERDUE)" if the current mileage has
-    reached that due mileage.
+    interval. Each task is on its own bold line, and a task is marked
+    "(OVERDUE)" if the current mileage has reached that due mileage.
  
     Args:
         state (State): The current state of the website.
@@ -422,7 +447,8 @@ def schedule(state: State) -> Page:
         line = task_name + ": due at " + str(due_at) + " miles"
         if state.current_mileage >= due_at:
             line = line + " (OVERDUE)"
-        content.append(line)
+        content.append(bold(line))
+        content.append(LineBreak())
     content.append(Button("Back to Home", index))
     return Page(state, content)
 
@@ -431,11 +457,16 @@ assert_equal(
     schedule(State("My Car", 6000, "", [])),
     Page(State("My Car", 6000, "", []), [
         Header("Maintenance Schedule"),
-        "Oil Change: due at 5000 miles (OVERDUE)",
-        "Tire Rotation: due at 10000 miles",
-        "Air Filter Replacement: due at 15000 miles",
-        "Brake Inspection: due at 30000 miles",
-        "Spark Plug Replacement: due at 60000 miles",
+        bold("Oil Change: due at 5000 miles (OVERDUE)"),
+        LineBreak(),
+        bold("Tire Rotation: due at 10000 miles"),
+        LineBreak(),
+        bold("Air Filter Replacement: due at 15000 miles"),
+        LineBreak(),
+        bold("Brake Inspection: due at 30000 miles"),
+        LineBreak(),
+        bold("Spark Plug Replacement: due at 60000 miles"),
+        LineBreak(),
         Button("Back to Home", index),
     ]))
 
@@ -461,7 +492,10 @@ assert_equal(
         Header("Vehicle Maintenance Tracker"),
         "Vehicle: My Car",
         "Current mileage: 6000 miles",
-        "OVERDUE: Oil Change (due at 5000 miles). ",
+        bold("OVERDUE:"),
+        LineBreak(),
+        bold("Oil Change (due at 5000 miles)"),
+        LineBreak(),
         Button("Log Service", add_service),
         Button("Update Odometer", update_mileage),
         Button("History", history),
@@ -485,6 +519,49 @@ assert_equal(
     index(State("My Car", 100, "", [])))
 
 
+# 80s synthwave look: dark purple background with neon pink and cyan.
+# These go before start_server.
+set_website_style("skeleton")
+add_website_css("""
+html, body, div, main, section, form, p, span, label, li, td, th {
+    background-color: #1a0033 !important;
+    color: #00f0ff !important;
+    font-family: "Courier New", monospace;
+}
+h1, h2, h3 {
+    background-color: #1a0033 !important;
+    color: #ff2d95 !important;
+    text-shadow: 0 0 10px #ff2d95;
+    text-transform: uppercase;
+}
+b, strong {
+    background-color: #1a0033 !important;
+    color: #fff200 !important;
+}
+button, input[type="submit"] {
+    background-color: #ff2d95 !important;
+    color: #ffffff !important;
+    border: 2px solid #00f0ff !important;
+    text-transform: uppercase;
+}
+input, select, textarea {
+    background-color: #2b0057 !important;
+    color: #00f0ff !important;
+    border: 1px solid #ff2d95 !important;
+}
+""")
+
+
 start_server(State("My Car", 0, "", []))
 
-
+set_website_title("Vehicle Maintenance Tracker")
+set_site_information(
+    author="Liam Speciale",
+    description=("Track a car's mileage, log services, "
+                 "and see overdue maintenance."),
+    sources=("Thanks to the Drafter docs. "),
+    planning=["brainstorm.pdf", "design.pdf"],
+    links=["https://github.com/liamspec/car-maintenance-tracker"]
+)
+hide_debug_information()
+set_website_framed(False)
